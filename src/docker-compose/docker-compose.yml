@@ -1,0 +1,139 @@
+version: '3.9'
+
+services:
+  redis-db:
+    extends:
+      file: ./services/redis.yml
+      service: redis-db
+    networks:
+      - blockscout-network
+
+  db-init:
+    extends:
+      file: ./services/db.yml
+      service: db-init
+    networks:
+      - blockscout-network
+
+  db:
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+    extends:
+      file: ./services/db.yml
+      service: db
+    networks:
+      - blockscout-network
+
+  backend:
+    depends_on:
+      - db
+      - redis-db
+    volumes:
+      - ./dets:/app/dets
+    extends:
+      file: ./services/backend.yml
+      service: backend
+    build:
+      context: ..
+      dockerfile: ./docker/Dockerfile
+      args:
+        RELEASE_VERSION: 8.0.2
+    links:
+      - db:database
+    environment:
+        ETHEREUM_JSONRPC_HTTP_URL: http://geth:8545/
+        ETHEREUM_JSONRPC_TRACE_URL: http://geth:8545/
+        ETHEREUM_JSONRPC_WS_URL: ws://geth:8546/
+        CHAIN_ID: '1359'
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      - blockscout-network
+
+  nft_media_handler:
+    depends_on:
+      - backend
+    extends:
+      file: ./services/nft_media_handler.yml
+      service: nft_media_handler
+    build:
+      context: ..
+      dockerfile: ./docker/Dockerfile
+      args:
+        RELEASE_VERSION: 8.0.2
+    networks:
+      - blockscout-network
+
+  visualizer:
+    extends:
+      file: ./services/visualizer.yml
+      service: visualizer
+    networks:
+      - blockscout-network
+
+  sig-provider:
+    extends:
+      file: ./services/sig-provider.yml
+      service: sig-provider
+    networks:
+      - blockscout-network
+
+  frontend:
+    depends_on:
+      - backend
+    extends:
+      file: ./services/frontend.yml
+      service: frontend
+    networks:
+      - blockscout-network
+
+  stats-db-init:
+    extends:
+      file: ./services/stats.yml
+      service: stats-db-init
+    networks:
+      - blockscout-network
+
+  stats-db:
+    depends_on:
+      stats-db-init:
+        condition: service_completed_successfully
+    extends:
+      file: ./services/stats.yml
+      service: stats-db
+    networks:
+      - blockscout-network
+
+  stats:
+    depends_on:
+      - stats-db
+      - backend
+    extends:
+      file: ./services/stats.yml
+      service: stats
+    networks:
+      - blockscout-network
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  proxy:
+    depends_on:
+      - backend
+      - frontend
+      - stats
+    extends:
+      file: ./services/nginx.yml
+      service: proxy
+    networks:
+      - blockscout-network
+networks:
+  blockscout-network:
+    external: true
+    name: geth_blockscout-network
